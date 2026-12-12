@@ -1,12 +1,10 @@
 {
-  "name": "Java",
-  "image": "mcr.microsoft.com/devcontainers/java:1-21",
-  "features": {
-    "ghcr.io/devcontainers/features/java:1": {
-      "version": "none",
-      "installMaven": "true",
-      "mavenVersion": "3.8.6",
-      "installGradle": "true"
-    }
-  }
+  "name": "Scrozam",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm",
+  "forwardPorts": [3000, 3001],
+  "portsAttributes": {
+    "3000": { "label": "backend" },
+    "3001": { "label": "frontend" }
+  },
+  "postCreateCommand": "npm ci --prefix backend && npm ci --prefix frontend"
 }
