@@ -25,7 +25,7 @@
 
 ### Prerequisites
 
-- Node.js 22 or newer, and npm.
+- Node.js 22.22.2+ or 24.15+ (24 LTS recommended), and npm. The frontend test tools (Vitest 5, jsdom 31) need these versions.
 - ACRCloud and Last.fm API accounts.
 - A Google Cloud project with an OAuth 2.0 Web Client ID ([create one here](https://console.cloud.google.com/)).
 
