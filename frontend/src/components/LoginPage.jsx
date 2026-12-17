@@ -12,7 +12,7 @@ import { useAuth } from '../AuthContext';
 
 export default function LoginPage() {
     const { user, loginWithGoogle, connectLastFm } = useAuth();
-    const logoSrc = `${process.env.PUBLIC_URL}/branding/signal-vinyl/primary/signal-vinyl-primary-128.png`;
+    const logoSrc = `${import.meta.env.BASE_URL}branding/signal-vinyl/primary/signal-vinyl-primary-128.png`;
     const [error, setError] = useState('');
     const [googleLoading, setGoogleLoading] = useState(false);
 

@@ -42,7 +42,7 @@ function MainApp() {
    * both a Google session and a connected Last.fm account.
    */
   const { user, logout, authFetch, backendUrl } = useAuth();
-  const recordMarkSrc = `${process.env.PUBLIC_URL}/branding/signal-vinyl/primary/signal-vinyl-primary-128.png`;
+  const recordMarkSrc = `${import.meta.env.BASE_URL}branding/signal-vinyl/primary/signal-vinyl-primary-128.png`;
 
   const [trackInfo, setTrackInfo] = useState(null);
   const [isListening, setIsListening] = useState(false);

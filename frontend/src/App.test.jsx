@@ -64,9 +64,9 @@ describe('appendToHistory', () => {
 // ── Authenticated render smoke test ──────────────────────────────────────────
 
 // Default never resolves (no network in tests); individual tests can swap it.
-let mockAuthFetch = jest.fn(() => new Promise(() => {}));
+let mockAuthFetch = vi.fn(() => new Promise(() => {}));
 
-jest.mock('./AuthContext', () => ({
+vi.mock('./AuthContext', () => ({
   useAuth: () => ({
     user: {
       name: 'DJ Leamen',
@@ -75,16 +75,16 @@ jest.mock('./AuthContext', () => ({
       preferences: { theme: 'midnight', font: 'segoe' },
     },
     loading: false,
-    refreshUser: jest.fn(),
-    logout: jest.fn(),
-    savePreferences: jest.fn(),
+    refreshUser: vi.fn(),
+    logout: vi.fn(),
+    savePreferences: vi.fn(),
     authFetch: (...args) => mockAuthFetch(...args),
     backendUrl: 'http://localhost:3000',
   }),
 }));
 
 beforeEach(() => {
-  mockAuthFetch = jest.fn(() => new Promise(() => {}));
+  mockAuthFetch = vi.fn(() => new Promise(() => {}));
 });
 
 test('renders the stage with the brand and an empty listening log', () => {
@@ -104,13 +104,13 @@ describe('recording loop', () => {
   let tracks;
 
   beforeEach(() => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     recorders = [];
-    tracks = [{ stop: jest.fn() }];
+    tracks = [{ stop: vi.fn() }];
 
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
-      value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => tracks }) },
+      value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => tracks }) },
     });
 
     class FakeMediaRecorder {
@@ -132,8 +132,8 @@ describe('recording loop', () => {
   });
 
   afterEach(() => {
-    jest.runOnlyPendingTimers();
-    jest.useRealTimers();
+    vi.runOnlyPendingTimers();
+    vi.useRealTimers();
     delete global.MediaRecorder;
   });
 
@@ -158,7 +158,7 @@ describe('recording loop', () => {
 
   test('a Stop during an in-flight detection does not restart the mic', async () => {
     let resolveDetect;
-    mockAuthFetch = jest.fn((url) => {
+    mockAuthFetch = vi.fn((url) => {
       if (url.includes('/detect-song')) {
         return new Promise((resolve) => { resolveDetect = resolve; });
       }
@@ -169,7 +169,7 @@ describe('recording loop', () => {
     expect(recorders).toHaveLength(1);
 
     // The 10s cap fires mediaRecorder.stop(), whose onstop awaits /detect-song.
-    await act(async () => { jest.advanceTimersByTime(10000); });
+    await act(async () => { vi.advanceTimersByTime(10000); });
     await flush();
 
     // User presses Stop while the detection request is still in flight.
@@ -180,7 +180,7 @@ describe('recording loop', () => {
     // Detection now resolves successfully; continuous mode was on at queue time.
     await act(async () => { resolveDetect({ ok: true, status: 200, json: async () => ({ artist: 'A', title: 'B' }) }); });
     await flush();
-    await act(async () => { jest.advanceTimersByTime(500); });
+    await act(async () => { vi.advanceTimersByTime(500); });
     await flush();
 
     // No second recorder was constructed and the stream was released.
@@ -189,7 +189,7 @@ describe('recording loop', () => {
   });
 
   test('a detection error releases the mic when not in continuous mode', async () => {
-    mockAuthFetch = jest.fn((url) => {
+    mockAuthFetch = vi.fn((url) => {
       if (url.includes('/detect-song')) return Promise.reject(new Error('network'));
       return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
     });
@@ -197,9 +197,9 @@ describe('recording loop', () => {
     await startListening({ continuous: false });
     expect(recorders).toHaveLength(1);
 
-    await act(async () => { jest.advanceTimersByTime(10000); });
+    await act(async () => { vi.advanceTimersByTime(10000); });
     await flush();
-    await act(async () => { jest.advanceTimersByTime(500); });
+    await act(async () => { vi.advanceTimersByTime(500); });
     await flush();
 
     // Error path released the stream and did not queue another recording.
@@ -211,11 +211,11 @@ describe('recording loop', () => {
 // ── Scrobble dedup under in-flight races ─────────────────────────────────────
 
 describe('scrobble retry/dedup', () => {
-  beforeEach(() => { jest.useFakeTimers(); });
+  beforeEach(() => { vi.useFakeTimers(); });
 
   afterEach(() => {
-    jest.runOnlyPendingTimers();
-    jest.useRealTimers();
+    vi.runOnlyPendingTimers();
+    vi.useRealTimers();
   });
 
   const flush = async () => {
@@ -229,7 +229,7 @@ describe('scrobble retry/dedup', () => {
   // Drive the 3s poll loop once with the next detected song queued up.
   const poll = async (detectedQueue, song) => {
     detectedQueue.push(song);
-    await act(async () => { jest.advanceTimersByTime(3000); });
+    await act(async () => { vi.advanceTimersByTime(3000); });
     await flush();
   };
 
@@ -239,7 +239,7 @@ describe('scrobble retry/dedup', () => {
   const installPollMock = () => {
     const detectedQueue = [];
     const scrobbleCalls = []; // { track, resolve }
-    mockAuthFetch = jest.fn((url, opts) => {
+    mockAuthFetch = vi.fn((url, opts) => {
       if (url.includes('/detected-song')) {
         const next = detectedQueue.shift();
         return Promise.resolve({ ok: true, status: 200, json: async () => next || {} });
