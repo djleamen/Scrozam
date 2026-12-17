@@ -116,7 +116,10 @@ router.get('/me', (req, res) => {
  * Destroys the current session.
  */
 router.post('/logout', (req, res) => {
-    req.session.destroy(() => {
+    req.session.destroy((err) => {
+        // The session is already gone from memory, and the store retries the
+        // write, so the user is still signed out; just record the failure.
+        if (err) console.error('Logout could not be persisted:', err.message);
         res.clearCookie('connect.sid', {
             httpOnly: true,
             secure: IS_PRODUCTION,
