@@ -5,14 +5,18 @@
  * leaks memory) and loses every session on restart. This store keeps sessions
  * in memory for fast reads, but:
  *   - drops expired sessions on read and on a periodic sweep,
- *   - caps the number of sessions, evicting the ones closest to expiry,
+ *   - caps the number of sessions, evicting anonymous sessions before
+ *     signed-in ones and, within each group, the ones closest to expiry,
  *   - persists to sessions.json (atomic write, owner-only permissions) so a
  *     restart or redeploy doesn't sign everyone out.
  *
  * Writes are coalesced: a burst of changes (express-session touches the
- * session on every request) is written at most once per `saveDelayMs`, and
- * pending changes are flushed on process exit. A hard kill can lose up to
- * that window of changes, which for sessions only means a re-login.
+ * session on every request) is written at most once per `saveDelayMs`.
+ * Pending changes are flushed on process exit and, once
+ * handleShutdownSignals() is called, on SIGTERM/SIGINT. Removing a signed-in
+ * session (logout) is written immediately, so a crash can't bring a revoked
+ * session back. A hard kill can lose up to `saveDelayMs` of other changes,
+ * which for sessions only means a re-login.
  *
  * Like users.json, this is a single-file store for a single backend process.
  * Running several instances needs a shared store (e.g. connect-redis) instead.
@@ -26,6 +30,7 @@ const { Store } = require('express-session');
 
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
 const TOUCH_PERSIST_THRESHOLD_MS = 60 * 60 * 1000;
+const MAX_RETRY_DELAY_MS = 60 * 1000;
 
 class FileSessionStore extends Store {
     /**
@@ -35,6 +40,9 @@ class FileSessionStore extends Store {
      * @param {number} [options.maxSessions] - Upper bound on stored sessions
      * @param {number} [options.saveDelayMs] - How long to coalesce writes
      * @param {number} [options.pruneIntervalMs] - How often to sweep expired sessions
+     * @param {(sess: object) => boolean} [options.isAuthenticated] - Whether a
+     *   session belongs to a signed-in user; such sessions are evicted last
+     *   and their removal is persisted immediately
      */
     constructor({
         filePath = path.join(__dirname, 'sessions.json'),
@@ -42,17 +50,25 @@ class FileSessionStore extends Store {
         maxSessions = 10_000,
         saveDelayMs = 1_000,
         pruneIntervalMs = 15 * 60 * 1000,
+        isAuthenticated = (sess) => Boolean(sess?.userId),
     } = {}) {
         super();
         this.filePath = filePath;
         this.ttlMs = ttlMs;
         this.maxSessions = maxSessions;
         this.saveDelayMs = saveDelayMs;
+        this.isAuthenticated = isAuthenticated;
+        this.tmpPath = `${filePath}.${process.pid}.tmp`;
 
         // Map<sid, { sess: object, expires: number }>
         this.sessions = new Map();
+        // The expiry last written to disk for each entry, so touch() can tell
+        // how far the in-memory expiry has moved from what a restart loads.
+        this.persistedExpiry = new WeakMap();
         this.saveTimer = null;
         this.dirty = false;
+        this.failedSaves = 0;
+        this.closed = false;
 
         this.load();
 
@@ -71,6 +87,7 @@ class FileSessionStore extends Store {
             for (const [sid, entry] of Object.entries(stored)) {
                 if (entry && typeof entry.expires === 'number' && entry.expires > now) {
                     this.sessions.set(sid, entry);
+                    this.persistedExpiry.set(entry, entry.expires);
                 }
             }
             console.log(`📂 Loaded ${this.sessions.size} session(s) from store.`);
@@ -86,38 +103,48 @@ class FileSessionStore extends Store {
         return Number.isFinite(at) ? at : Date.now() + this.ttlMs;
     }
 
-    scheduleSave() {
+    scheduleSave(delayMs = this.saveDelayMs) {
         this.dirty = true;
-        if (this.saveTimer) return;
+        if (this.saveTimer || this.closed) return;
         this.saveTimer = setTimeout(() => {
             this.saveTimer = null;
             this.flush();
-        }, this.saveDelayMs);
+        }, delayMs);
         this.saveTimer.unref();
     }
 
-    /** Writes pending changes to disk now. */
+    /**
+     * Writes pending changes to disk now.
+     * @returns {boolean} false if the write failed (a retry is scheduled)
+     */
     flush() {
         if (this.saveTimer) {
             clearTimeout(this.saveTimer);
             this.saveTimer = null;
         }
-        if (!this.dirty) return;
-        this.dirty = false;
+        if (!this.dirty) return true;
 
         // Same approach as userStore: write a temp file, then rename it into
         // place, so a crash mid-write never leaves a truncated store.
-        const tmpPath = `${this.filePath}.${process.pid}.tmp`;
         try {
             const data = JSON.stringify(Object.fromEntries(this.sessions));
-            fs.writeFileSync(tmpPath, data, { encoding: 'utf8', mode: 0o600 });
-            fs.renameSync(tmpPath, this.filePath);
+            fs.writeFileSync(this.tmpPath, data, { encoding: 'utf8', mode: 0o600 });
+            fs.renameSync(this.tmpPath, this.filePath);
         } catch (err) {
             console.error('❌ Failed to save sessions.json:', err.message);
             try {
-                if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+                if (fs.existsSync(this.tmpPath)) fs.unlinkSync(this.tmpPath);
             } catch { /* best-effort cleanup */ }
+            // The changes are still pending: retry, backing off while it fails.
+            this.failedSaves += 1;
+            this.scheduleSave(Math.min(this.saveDelayMs * 2 ** this.failedSaves, MAX_RETRY_DELAY_MS));
+            return false;
         }
+
+        this.dirty = false;
+        this.failedSaves = 0;
+        for (const entry of this.sessions.values()) this.persistedExpiry.set(entry, entry.expires);
+        return true;
     }
 
     /** Removes expired sessions. */
@@ -138,15 +165,40 @@ class FileSessionStore extends Store {
         this.prune();
         const excess = this.sessions.size - this.maxSessions;
         if (excess <= 0) return;
-        const soonest = [...this.sessions].sort((a, b) => a[1].expires - b[1].expires);
-        for (const [sid] of soonest.slice(0, excess)) this.sessions.delete(sid);
+        // Evict anonymous sessions (e.g. ones that only hold a CSRF token)
+        // first, so a flood of cookie-less requests can't push signed-in users
+        // out. Within each group, drop the sessions closest to expiry.
+        const anonymous = [];
+        const signedIn = [];
+        for (const item of this.sessions) {
+            (this.isAuthenticated(item[1].sess) ? signedIn : anonymous).push(item);
+        }
+        const byExpiry = (a, b) => a[1].expires - b[1].expires;
+        const evictionOrder = [...anonymous.sort(byExpiry), ...signedIn.sort(byExpiry)];
+        for (const [sid] of evictionOrder.slice(0, excess)) this.sessions.delete(sid);
     }
 
     /** Stops the sweep timer and writes pending changes (for tests and shutdown). */
     close() {
+        this.closed = true;
         clearInterval(this.pruneTimer);
         process.removeListener('exit', this.flushOnExit);
         this.flush();
+    }
+
+    /**
+     * Flushes pending changes when the process is stopped with SIGTERM or
+     * SIGINT (a redeploy, Ctrl+C). Node doesn't emit 'exit' for those, so the
+     * exit hook alone would lose the last batch. After flushing, the signal is
+     * raised again so the process still stops the way it would have.
+     */
+    handleShutdownSignals(signals = ['SIGTERM', 'SIGINT']) {
+        for (const signal of signals) {
+            process.once(signal, () => {
+                this.close();
+                process.kill(process.pid, signal);
+            });
+        }
     }
 
     // ── express-session Store API ──────────────────────────────────────────────
@@ -182,22 +234,32 @@ class FileSessionStore extends Store {
     touch(sid, sess, callback) {
         const entry = this.sessions.get(sid);
         if (entry) {
-            const expires = this.expiryFor(sess);
-            // express-session touches on every request (the frontend polls),
-            // and each touch nudges the expiry forward. Keep that in memory,
-            // but only write to disk once it has moved by a meaningful amount;
-            // the next real save persists it anyway.
-            const persist = expires - entry.expires >= TOUCH_PERSIST_THRESHOLD_MS;
-            entry.expires = expires;
+            entry.expires = this.expiryFor(sess);
             if (sess?.cookie) entry.sess.cookie = JSON.parse(JSON.stringify(sess.cookie));
-            if (persist) this.scheduleSave();
+            // express-session touches on every request (the frontend polls),
+            // and each touch nudges the expiry forward. Schedule a write once
+            // the expiry is an hour ahead of what's on disk; smaller changes
+            // are written with the next save or at shutdown.
+            const onDisk = this.persistedExpiry.get(entry) ?? -Infinity;
+            if (entry.expires - onDisk >= TOUCH_PERSIST_THRESHOLD_MS) this.scheduleSave();
+            else this.dirty = true;
         }
         callback?.(null);
     }
 
     destroy(sid, callback) {
-        if (this.sessions.delete(sid)) this.scheduleSave();
-        callback?.(null);
+        const entry = this.sessions.get(sid);
+        if (!entry) return callback?.(null);
+        this.sessions.delete(sid);
+        if (!this.isAuthenticated(entry.sess)) {
+            this.scheduleSave();
+            return callback?.(null);
+        }
+        // A logout must not be undone by a crash before the next batched
+        // save, so write it before reporting success.
+        this.dirty = true;
+        if (!this.flush()) return callback?.(new Error('Could not persist session removal'));
+        return callback?.(null);
     }
 
     length(callback) {
@@ -207,8 +269,9 @@ class FileSessionStore extends Store {
 
     clear(callback) {
         this.sessions.clear();
-        this.scheduleSave();
-        callback?.(null);
+        this.dirty = true;
+        if (!this.flush()) return callback?.(new Error('Could not persist session removal'));
+        return callback?.(null);
     }
 
     all(callback) {

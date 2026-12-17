@@ -3,3 +3,4 @@ node_modules/
 session_key.txt
 users.json
 sessions.json
+sessions.json.*.tmp

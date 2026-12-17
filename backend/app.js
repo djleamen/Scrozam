@@ -56,12 +56,16 @@ if (IS_PRODUCTION) {
 // restarts when SESSION_SECRET is set, since cookies are signed with it.
 const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
+const sessionStore = new FileSessionStore({
+    filePath: process.env.SESSION_STORE_PATH || undefined,
+    ttlMs: SESSION_MAX_AGE_MS,
+});
+// Flush batched session writes when a redeploy or Ctrl+C stops the process.
+sessionStore.handleShutdownSignals();
+
 app.use(session({
     secret: SESSION_SECRET,
-    store: new FileSessionStore({
-        filePath: process.env.SESSION_STORE_PATH || undefined,
-        ttlMs: SESSION_MAX_AGE_MS,
-    }),
+    store: sessionStore,
     resave: false,
     saveUninitialized: false,
     cookie: {
