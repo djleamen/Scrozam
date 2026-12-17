@@ -9,6 +9,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const session = require('express-session');
+const { FileSessionStore } = require('./sessionStore');
 const rateLimit = require('express-rate-limit');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -49,15 +50,25 @@ if (IS_PRODUCTION) {
 }
 
 // ─── Session ──────────────────────────────────────────────────────────────────
+// Sessions are kept in sessions.json (see sessionStore.js) rather than
+// express-session's default MemoryStore, which never evicts expired sessions
+// and signs everyone out on restart. Persisted sessions only stay valid across
+// restarts when SESSION_SECRET is set, since cookies are signed with it.
+const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
 app.use(session({
     secret: SESSION_SECRET,
+    store: new FileSessionStore({
+        filePath: process.env.SESSION_STORE_PATH || undefined,
+        ttlMs: SESSION_MAX_AGE_MS,
+    }),
     resave: false,
     saveUninitialized: false,
     cookie: {
         httpOnly: true,
         secure: IS_PRODUCTION,   // enforce HTTPS-only cookies in production
         sameSite: 'lax',
-        maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+        maxAge: SESSION_MAX_AGE_MS,
     },
 }));
 

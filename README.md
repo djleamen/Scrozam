@@ -143,7 +143,7 @@ The song **will** update eventually, usually well before the midpoint of the cur
 - Add more detailed song information display (release year, genre, etc.).
 - Implement more robust error handling.
 - Keep the "Recently caught" history across sessions (today it lives in the browser tab only).
-- Production deployment with HTTPS and persistent session storage.
+- Production deployment with HTTPS, and a shared session store (e.g. Redis) if the backend ever runs as more than one instance.
 
 ---
 
@@ -156,6 +156,7 @@ backend/
   app.js              — Express server, session, auth & rate-limit middleware
   csrf.js             — Session-bound CSRF token middleware (synchronizer token)
   userStore.js        — User profiles, preferences & Last.fm session keys (persisted to users.json)
+  sessionStore.js     — express-session store (persisted to sessions.json)
   songStore.js        — In-memory detected song per user (5-minute TTL)
   routes/
     auth.js           — Google SSO + Last.fm OAuth endpoints
@@ -179,7 +180,7 @@ testing/
 ### Authentication Flow
 
 1. User signs in with Google (ID token verified server-side via Google's tokeninfo endpoint).
-2. A server-side session is created (cookie-based, 7-day expiry). Sessions use express-session's in-memory store, so restarting the backend signs everyone out.
+2. A server-side session is created (cookie-based, 7-day expiry). Sessions are kept in `backend/sessions.json` (git-ignored, owner-only permissions; override the path with `SESSION_STORE_PATH`), and expired ones are swept out. With `SESSION_SECRET` set, sessions survive a backend restart; without it the secret is random per process, so a restart signs everyone out.
 3. User connects their Last.fm account via OAuth. The session key is stored per user in `backend/users.json`, so it survives a restart. The file is git-ignored; keep it private, because anyone with a session key can scrobble as that user.
 4. All song detection, polling, and scrobbling routes require an active session. Scrobbling additionally requires a connected Last.fm account.
 
