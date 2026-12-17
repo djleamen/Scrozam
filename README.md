@@ -25,7 +25,7 @@
 
 ### Prerequisites
 
-- Node.js 22 or newer, and npm.
+- Node.js 22.22.2+ or 24.15+ (24 LTS recommended), and npm. The frontend test tools (Vitest 5, jsdom 31) need these versions.
 - ACRCloud and Last.fm API accounts.
 - A Google Cloud project with an OAuth 2.0 Web Client ID ([create one here](https://console.cloud.google.com/)).
 
@@ -91,7 +91,9 @@
    npm start
    ```
 
-   With `PORT=3001` in `frontend/.env` the dev server starts on 3001 without asking. The frontend must run on the port that matches `FRONTEND_URL` and your Google origins. If 3001 is taken, the dev server offers another port, and Google sign-in will then fail with a 403 or a CORS error. Free port 3001, or update `PORT`, `FRONTEND_URL` and your Google origins together.
+   The frontend uses [Vite](https://vite.dev/). The dev server starts on `PORT` from `frontend/.env` (3001 by default). The frontend must run on the port that matches `FRONTEND_URL` and your Google origins, so if that port is taken the dev server exits instead of picking another one. Free the port, or update `PORT`, `FRONTEND_URL` and your Google origins together.
+
+   `npm run build` writes the production bundle to `frontend/build/`. `npm test` runs the tests once with Vitest, and `npm run lint` runs ESLint.
 
 6. **Sign in**
    - Open <http://localhost:3001>.

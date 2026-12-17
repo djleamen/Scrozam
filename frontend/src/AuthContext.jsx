@@ -8,7 +8,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { applyCSSVars } from './themes';
 
-const BACKEND = process.env.REACT_APP_BACKEND_URL || 'http://localhost:3000';
+const BACKEND = import.meta.env.REACT_APP_BACKEND_URL || 'http://localhost:3000';
 
 const AuthContext = createContext(null);
 
