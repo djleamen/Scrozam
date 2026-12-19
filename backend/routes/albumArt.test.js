@@ -100,7 +100,8 @@ async function proxyImage(url) {
 
 test('the image proxy always fetches Last.fm CDN images over HTTPS', async () => {
   assert.deepStrictEqual(
-    await proxyImage('http://lastfm.freetls.fastly.net/i/u/300x300/abc.png?x=1'),
+    // Plain http on purpose: the proxy must upgrade it to https.
+    await proxyImage('http://lastfm.freetls.fastly.net/i/u/300x300/abc.png?x=1'), // DevSkim: ignore DS137138
     { status: 200, fetchedUrl: 'https://lastfm.freetls.fastly.net/i/u/300x300/abc.png?x=1' },
   );
 });
