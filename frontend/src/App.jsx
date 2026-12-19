@@ -11,6 +11,7 @@ import { useAuth } from './AuthContext';
 import LoginPage from './components/LoginPage';
 import SettingsDropdown from './components/SettingsDropdown';
 import OrbitDot from './components/OrbitDot';
+import { logSafe } from './utils/logSafe';
 
 // Compact relative timestamp for the listening log ("now", "4m", "2h").
 export function timeAgo(ts, now) {
@@ -112,11 +113,11 @@ function MainApp() {
      */
     const trackKey = `${artist}-${title}`;
     if (trackKey === lastAlbumArtTrack.current) {
-      console.log(`🎨 Album art already cached for: ${artist} - ${title}`);
+      console.log(`🎨 Album art already cached for: ${logSafe(artist)} - ${logSafe(title)}`);
       return;
     }
 
-    console.log(`🎨 Fetching album art for: ${artist} - ${title}`);
+    console.log(`🎨 Fetching album art for: ${logSafe(artist)} - ${logSafe(title)}`);
     // Tag this request so out-of-order responses can't reintroduce stale art:
     // only the most recent request is allowed to write album-art state.
     const requestId = ++albumArtRequestId.current;
@@ -190,7 +191,7 @@ function MainApp() {
         body: JSON.stringify({ artist, title }),
       });
       if (response.ok) {
-        console.log(`✅ Scrobbled: ${title} by ${artist}`);
+        console.log(`✅ Scrobbled: ${logSafe(title)} by ${logSafe(artist)}`);
         flashOrbitState('success', 450);
       } else {
         console.error('Failed to scrobble song');

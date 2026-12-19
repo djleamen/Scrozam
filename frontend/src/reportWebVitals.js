@@ -14,7 +14,7 @@ const reportWebVitals = onPerfEntry => {
       onFCP(onPerfEntry);
       onLCP(onPerfEntry);
       onTTFB(onPerfEntry);
-    });
+    }).catch(error => console.error('Could not load web-vitals:', error));
   }
 };
 
