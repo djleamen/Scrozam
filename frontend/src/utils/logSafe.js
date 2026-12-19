@@ -8,5 +8,5 @@
  * Written by DJ Leamen 2024-2026
  */
 export function logSafe(value) {
-  return String(value).replace(/\n|\r/g, ' ');
+  return String(value).replaceAll(/[\n\r]/g, ' ');
 }

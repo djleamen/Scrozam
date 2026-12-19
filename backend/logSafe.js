@@ -13,7 +13,7 @@
  * @returns {string}
  */
 function logSafe(value) {
-    return String(value).replace(/\n|\r/g, ' ');
+    return String(value).replaceAll(/[\n\r]/g, ' ');
 }
 
 module.exports = { logSafe };
