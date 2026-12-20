@@ -12,6 +12,7 @@ const FormData = require('form-data');
 const crypto = require('node:crypto');  // For HMAC signature generation
 require('dotenv').config();
 const { setDetectedSong } = require('../songStore');
+const { logSafe } = require('../logSafe');
 
 const ACRCloud_API_URL = process.env.ACR_URL;
 const ACCESS_KEY = process.env.ACR_ACCESS_KEY;
@@ -84,7 +85,7 @@ router.post('/', upload.single('sample'), async (req, res) => {
     // status code as an unexpected upstream response rather than a generic 500.
     const statusCode = response.data?.status?.code;
     if (statusCode === undefined) {
-      console.error('Unexpected response from detection service:', response.data);
+      console.error('Unexpected response from detection service:', logSafe(JSON.stringify(response.data)));
       return res.status(502).send('Unexpected response from detection service');
     }
 
@@ -101,18 +102,18 @@ router.post('/', upload.single('sample'), async (req, res) => {
       const artist = musicData.artists[0].name;
     
       // Log what’s being sent back to the frontend
-      console.log(`Detected Song -> Title: ${title}, Artist: ${artist}`);
+      console.log(`Detected Song -> Title: ${logSafe(title)}, Artist: ${logSafe(artist)}`);
     
       // Store in songStore, keyed by user so concurrent users don't collide
       setDetectedSong(req.session.userId, { title, artist });
-      console.log(`Stored detected song: ${title} by ${artist}`);
+      console.log(`Stored detected song: ${logSafe(title)} by ${logSafe(artist)}`);
       res.json({ title, artist });
     } else if (statusCode === 1001) {
       // 204 No Content must not carry a body; the frontend keys off the status.
       console.warn('No result detected.');
       res.status(204).end();
     } else {
-      console.error('Song detection failed:', statusCode);
+      console.error('Song detection failed:', logSafe(statusCode));
       res.status(500).send('Song detection failed');
     }
   } catch (error) {

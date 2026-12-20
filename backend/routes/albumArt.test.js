@@ -84,3 +84,42 @@ test('ignores Last.fm placeholder images and empty URLs', async () => {
   const res = await lookupArt('Some Artist', 'Some Song');
   assert.strictEqual(res.status, 404);
 });
+
+// Calls the image proxy with axios.get stubbed out, and reports the status
+// and the URL the proxy would have fetched (null if it fetched nothing).
+async function proxyImage(url) {
+  let fetchedUrl = null;
+  axios.get = async (requested) => {
+    fetchedUrl = requested;
+    return { headers: { 'content-type': 'image/png' }, data: Readable.from([Buffer.from('png-bytes')]) };
+  };
+  const res = await fetch(`${baseUrl}/album-art/proxy?url=${encodeURIComponent(url)}`);
+  await res.arrayBuffer();
+  return { status: res.status, fetchedUrl };
+}
+
+test('the image proxy always fetches Last.fm CDN images over HTTPS', async () => {
+  assert.deepStrictEqual(
+    // Plain http on purpose: the proxy must upgrade it to https.
+    await proxyImage('http://lastfm.freetls.fastly.net/i/u/300x300/abc.png?x=1'), // DevSkim: ignore DS137138
+    { status: 200, fetchedUrl: 'https://lastfm.freetls.fastly.net/i/u/300x300/abc.png?x=1' },
+  );
+});
+
+test('the image proxy refuses other hosts, ports, credentials and schemes', async () => {
+  for (const url of [
+    'https://evil.com/a.png',
+    'https://lastfm.freetls.fastly.net.evil.com/a.png',
+    'https://lastfm.freetls.fastly.net:8443/a.png',
+    'https://user:pw@lastfm.freetls.fastly.net/a.png',
+    'ftp://lastfm.freetls.fastly.net/a.png',
+    'https://169.254.169.254/latest/meta-data',
+  ]) {
+    assert.deepStrictEqual(await proxyImage(url), { status: 400, fetchedUrl: null }, url);
+  }
+});
+
+test('a proxied path that looks like another host stays on the Last.fm CDN', async () => {
+  const { fetchedUrl } = await proxyImage('https://lastfm.freetls.fastly.net//evil.com/a.png');
+  assert.strictEqual(new URL(fetchedUrl).hostname, 'lastfm.freetls.fastly.net');
+});

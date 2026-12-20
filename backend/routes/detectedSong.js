@@ -7,6 +7,7 @@
 const express = require('express');
 const router = express.Router();
 const { popDetectedSong } = require('../songStore');
+const { logSafe } = require('../logSafe');
 
 router.get('/', (req, res) => {
     /**
@@ -15,7 +16,7 @@ router.get('/', (req, res) => {
      */
     const song = popDetectedSong(req.session.userId);
     if (song) {
-        console.log(`🎧 Sending detected song to frontend: ${song.title} - ${song.artist}`);
+        console.log(`🎧 Sending detected song to frontend: ${logSafe(song.title)} - ${logSafe(song.artist)}`);
     } else {
         console.log('📭 No new song detected, returning null.');
     }

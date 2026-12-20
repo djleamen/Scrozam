@@ -7,6 +7,7 @@
 
 const express = require('express');
 const axios = require('axios');
+const { logSafe } = require('../logSafe');
 const router = express.Router();
 
 const API_KEY = process.env.LAST_API_KEY;
@@ -16,6 +17,17 @@ const PROXY_ERROR_MESSAGE = 'Failed to fetch image';
 // Last.fm serves this generic grey-star image when it has no real artwork
 // (including for every artist image since it stopped serving them in 2019).
 const LASTFM_PLACEHOLDER_IMAGE_ID = '2a96cbd8b46e442fc41c2b86b821562f';
+
+// The image proxy only fetches from Last.fm's image CDNs, always over HTTPS.
+// The full site host (www.last.fm) is intentionally excluded: album/artist
+// image URLs always come from these CDNs, and allowing the whole site would
+// turn the unauthenticated proxy into an open relay for any path on www.last.fm.
+const LASTFM_IMAGE_ORIGINS = new Map([
+  ['lastfm.freetls.fastly.net', 'https://lastfm.freetls.fastly.net'],
+  ['lastfm-img.freetls.fastly.net', 'https://lastfm-img.freetls.fastly.net'],
+  ['lastfm-img2.akamaized.net', 'https://lastfm-img2.akamaized.net'],
+  ['userserve-ak.last.fm', 'https://userserve-ak.last.fm'],
+]);
 
 const IMAGE_SIZES_LARGEST_FIRST = ['mega', 'extralarge', 'large', 'medium', 'small'];
 
@@ -102,16 +114,19 @@ const fetchArtistInfo = async (artist) => {
 /**
  * Strips common remaster/edition suffixes from a track title for fallback lookups.
  * e.g. "Song Title (2006 Remaster)" → "Song Title"
+ *
+ * Each pattern starts at a literal "(" or "-" and stops at the first ")", so
+ * matching stays linear in the title's length. Surrounding whitespace is
+ * tidied afterwards instead of being matched with a leading \s*, which made
+ * the old patterns backtrack on long runs of spaces.
  * @param {string} title
  * @returns {string}
  */
 const stripTitle = (title) =>
   title
-    .replace(/\s*\(\d{4}\s+remaster.*?\)/gi, '')
-    .replace(/\s*-\s*\d{4}\s+remaster.*/gi, '')
-    .replace(/\s*\(remaster.*?\)/gi, '')
-    .replace(/\s*\(deluxe.*?\)/gi, '')
-    .replace(/\s*\(bonus.*?\)/gi, '')
+    .replace(/\((?:\d{4}\s+remaster|remaster|deluxe|bonus)[^)]*\)/gi, '')
+    .replace(/-\s*\d{4}\s+remaster.*/i, '')
+    .replace(/\s{2,}/g, ' ')
     .trim();
 
 router.post('/', async (req, res) => {
@@ -170,25 +185,25 @@ router.post('/', async (req, res) => {
     if (!imageUrl) {
       const stripped = stripTitle(title);
       if (stripped && stripped !== title) {
-        console.log(`🎨 Retrying album art with stripped title: "${stripped}"`);
+        console.log(`🎨 Retrying album art with stripped title: "${logSafe(stripped)}"`);
         imageUrl = await tryTrackInfo(stripped);
       }
     }
 
     // ── Fallback: artist image ────────────────────────────────────────────────
     if (!imageUrl) {
-      console.log(`🎨 Falling back to artist image for: ${artist}`);
+      console.log(`🎨 Falling back to artist image for: ${logSafe(artist)}`);
       imageUrl = await fetchArtistInfo(artist);
     }
 
     if (imageUrl) {
-      console.log(`🎨 Album art found for ${artist} - ${title}`);
+      console.log(`🎨 Album art found for ${logSafe(artist)} - ${logSafe(title)}`);
       // Return a proxied URL so the browser never hits Last.fm CDN directly
       const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:3000';
       const proxied = `${BACKEND_URL}/album-art/proxy?url=${encodeURIComponent(imageUrl)}`;
       res.json({ albumArt: proxied });
     } else {
-      console.warn(`🎨 No album art found for ${artist} - ${title}`);
+      console.warn(`🎨 No album art found for ${logSafe(artist)} - ${logSafe(title)}`);
       res.status(404).json({ error: 'No album art found' });
     }
 
@@ -207,17 +222,6 @@ router.get('/proxy', async (req, res) => {
   const { url } = req.query;
   if (!url) return res.status(400).send('Missing url parameter');
 
-  // Only allow proxying images from Last.fm's image CDNs. The full site host
-  // (www.last.fm) is intentionally excluded: album/artist image URLs always
-  // come from these CDNs, and allowing the whole site would turn this
-  // unauthenticated proxy into an open relay for any path on www.last.fm.
-  const ALLOWED_IMAGE_HOSTS = new Set([
-    'lastfm.freetls.fastly.net',
-    'lastfm-img.freetls.fastly.net',
-    'lastfm-img2.akamaized.net',
-    'userserve-ak.last.fm',
-  ]);
-
   let parsedUrl;
   try {
     parsedUrl = new URL(url);
@@ -226,18 +230,22 @@ router.get('/proxy', async (req, res) => {
   }
 
   const protocol = parsedUrl.protocol;
-  const hostname = parsedUrl.hostname.toLowerCase();
+  const imageOrigin = LASTFM_IMAGE_ORIGINS.get(parsedUrl.hostname.toLowerCase());
 
-  if ((protocol !== 'http:' && protocol !== 'https:') || !ALLOWED_IMAGE_HOSTS.has(hostname)) {
+  if ((protocol !== 'http:' && protocol !== 'https:') || !imageOrigin) {
     return res.status(400).send('URL not allowed');
   }
 
-  // Reject URLs with embedded credentials to avoid ambiguous/abusive URL forms.
-  if (parsedUrl.username || parsedUrl.password) {
+  // Reject URLs with embedded credentials or a port to avoid ambiguous/abusive URL forms.
+  if (parsedUrl.username || parsedUrl.password || parsedUrl.port) {
     return res.status(400).send('URL not allowed');
   }
 
-  const safeUrl = parsedUrl.toString();
+  // Rebuild the URL on the fixed origin, so only the path and query come from
+  // the request and the host can never be anything but a Last.fm CDN. This is
+  // plain concatenation on purpose: resolving the path against the origin with
+  // new URL() would read a path like "//evil.com/x" as a different host.
+  const safeUrl = imageOrigin + parsedUrl.pathname + parsedUrl.search;
 
   try {
     const imageRes = await axios.get(safeUrl, {

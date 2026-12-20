@@ -9,6 +9,7 @@ const router = express.Router();
 const axios = require('axios');
 const crypto = require('node:crypto');
 require('dotenv').config();
+const { logSafe } = require('../logSafe');
 
 const API_KEY = process.env.LAST_API_KEY;
 const SHARED_SECRET = process.env.LAST_SHARED_SECRET?.trim();
@@ -98,7 +99,7 @@ router.post('/', async (req, res) => {
         });
 
         if (response.data?.scrobbles) {
-            console.log(`🎵 Scrobbled successfully -> ${artist} - ${title} @ ${new Date(timestamp * 1000).toLocaleString()}`);
+            console.log(`🎵 Scrobbled successfully -> ${logSafe(artist)} - ${logSafe(title)} @ ${new Date(timestamp * 1000).toLocaleString()}`);
             res.json({ message: 'Song scrobbled successfully!', scrobbles: response.data.scrobbles });
         } else {
             console.error('❌ Failed to scrobble song');
