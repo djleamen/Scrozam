@@ -10,6 +10,10 @@
 
 *Scrozam!* is a web application that detects songs using the ACRCloud API and scrobbles the identified tracks to a user's Last.fm account.
 
+![A detected track on the record player screen, with the recently caught list below](docs/screenshot.png)
+
+*Shown with a sample account and track.*
+
 ## Features
 
 - **Google SSO** — sign in with your Google account; no password required.
@@ -168,13 +172,13 @@ backend/
     albumArt.js       — Album art lookup + image proxy
 frontend/
   src/
-    App.js            — App shell (auth routing) + MainApp component
-    AuthContext.js    — React context for auth state + CSRF-aware fetch
+    App.jsx           — App shell (auth routing) + MainApp component
+    AuthContext.jsx   — React context for auth state + CSRF-aware fetch
     themes.js         — Theme and font definitions
     components/
-      LoginPage.js    — Google sign-in + Last.fm connect flow
-      SettingsDropdown.js — Theme and font picker
-      OrbitDot.js     — Animated status indicator
+      LoginPage.jsx   — Google sign-in + Last.fm connect flow
+      SettingsDropdown.jsx — Theme and font picker
+      OrbitDot.jsx    — Animated status indicator
 testing/
   send_post.py        — Manual testing scripts
 ```
