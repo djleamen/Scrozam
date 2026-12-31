@@ -10,9 +10,11 @@
 
 *Scrozam!* is a web application that detects songs using the ACRCloud API and scrobbles the identified tracks to a user's Last.fm account.
 
-![A detected track on the record player screen, with the recently caught list below](docs/screenshot.png)
+![Scrozam! listening for a song](docs/listening.png)
 
-*Shown with a sample account and track.*
+![A detected song and the recently caught list](docs/detected.png)
+
+![The detected tracks scrobbled to Last.fm](docs/lastfm.png)
 
 ## Features
 
